@@ -51,16 +51,20 @@ circle{fill:none;stroke:var(--g)}
 <div><h1>DIYA</h1><div id="hs"></div><div id="st">STANDBY</div></div>
 <div id="stage"><div id="orb"></div>
 <svg viewBox="0 0 300 300"><g class="a"><circle cx="150" cy="150" r="142" stroke-width="3" stroke-dasharray="70 30 20 30"/></g><g class="b"><circle cx="150" cy="150" r="124" stroke-width="1.5" stroke-dasharray="140 20 30 20"/></g><g class="c"><circle cx="150" cy="150" r="106" stroke-width="4" stroke-dasharray="40 60"/></g><circle cx="150" cy="150" r="96" stroke-width="1.5"/></svg>
-<img id="av" src="avatar.jpg" alt="" onerror="this.remove()"></div>
+<img id="av" src="avatar.jpg" alt="" onerror="this.style.visibility='hidden'" onload="this.style.visibility='visible'"></div>
 <div id="w"></div>
 <div id="mid"><div id="lv"></div><div id="tx">Diya taiyaar hai.</div><div id="cards"></div></div>
 <div id="bt"><button class="sm" id="bz">💼</button><button id="mic">🎤</button><button class="sm" id="gr">⚙️</button></div>
 
 <div class="pn" id="set">
-<label>Anthropic API key</label><input id="k" type="password" placeholder="sk-ant-...">
+<label>Dimaag (brain)</label><select id="br"><option value="g">Gemini (free)</option><option value="c">Claude (paid)</option></select>
+<label>Gemini API key (aistudio.google.com se free)</label><input id="gk" type="password" placeholder="AIza...">
+<label>Gemini model</label><input id="gm" placeholder="gemini-3.8-flash">
+<label>Claude API key (sirf Claude chunne par)</label><input id="k" type="password" placeholder="sk-ant-...">
 <label>Contacts (har line me Naam=number)</label><textarea id="ct" rows="3" placeholder="Maa=+919876543210"></textarea>
-<label>Gemini API key (natural awaaz, zaroori nahi)</label><input id="gk" type="password" placeholder="AIza...">
+<label><input type="checkbox" id="gt" style="width:auto"> Gemini ki awaaz use karo (zaroori nahi)</label>
 <label>Gemini voice</label><select id="gv"><option>Kore</option><option>Aoede</option><option>Zephyr</option><option>Leda</option><option>Achernar</option><option>Puck</option></select>
+<label>Ladki ki photo (gallery se chuno, ya photo par tap karo)</label><input type="file" id="pf" accept="image/*">
 <button id="sav">Save</button><button id="cl1" style="background:#1d4a5c;color:#d6f6ff">Band karo</button>
 </div>
 <div class="pn" id="biz">
@@ -77,7 +81,8 @@ circle{fill:none;stroke:var(--g)}
 <script>
 const $=i=>document.getElementById(i),B=document.body,R=document.documentElement;
 const LS={g:(k,d)=>{try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},s:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
-let cfg=Object.assign({key:'',contacts:'',gm:'',gv:'Kore'},LS.g('cfg',{}));
+let cfg=Object.assign({key:'',contacts:'',gm:'',gv:'Kore',br:'g',gmodel:'gemini-3.8-flash',gt:false},LS.g('cfg',{}));
+const hasKey=()=>cfg.br==='c'?cfg.key:cfg.gm;
 let biz=LS.g('biz',{ideas:[],tasks:[],notes:[]}),rem=LS.g('rem',[]),hist=LS.g('h',[]);
 let on=false,busy=false,rec=null,spk=false,voice=null,aud=null;
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -122,7 +127,7 @@ async function gem(t,emo,done){
 async function say(t,emo,done){
   if(aud){aud.pause();aud=null}
   if(window.speechSynthesis)speechSynthesis.cancel();
-  if(cfg.gm){try{await gem(t,emo,done);return}catch(e){tx($('tx').textContent+'\n(Gemini: '+e.message+')')}}
+  if(cfg.gm&&cfg.gt){try{await gem(t,emo,done);return}catch(e){tx($('tx').textContent+'\n(Gemini: '+e.message+')')}}
   if(!window.speechSynthesis){fin(done);return}
   const u=new SpeechSynthesisUtterance(t);u.lang='hi-IN';if(voice)u.voice=voice;u.pitch=1.15;
   u.onstart=()=>{spk=true;st('SPEAKING','sp')};u.onend=u.onerror=()=>fin(done);
@@ -147,14 +152,33 @@ function heard(t){
   ask(t);
 }
 
-/* ---------- Claude ---------- */
+/* ---------- dimaag: Gemini (free) ya Claude ---------- */
+async function brain(){
+  let h=hist.slice(-20);while(h.length&&h[0].role!=='user')h.shift();
+  if(cfg.br==='c'){
+    const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':cfg.key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:900,system:sys(),messages:h})});
+    const d=await r.json();if(!r.ok)throw new Error((d.error&&d.error.message)||'error');
+    return d.content.map(b=>b.text||'').join('').trim();
+  }
+  let err;
+  for(const m of [cfg.gmodel||'gemini-3.8-flash','gemini-3.5-flash-lite']){
+    try{
+      const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent',{method:'POST',headers:{'x-goog-api-key':cfg.gm,'content-type':'application/json'},body:JSON.stringify({systemInstruction:{parts:[{text:sys()}]},contents:h.map(x=>({role:x.role==='user'?'user':'model',parts:[{text:x.content}]})),generationConfig:{maxOutputTokens:2048}})});
+      const d=await r.json();if(!r.ok)throw new Error((d.error&&d.error.message)||'error '+r.status);
+      const t=(((d.candidates||[])[0]||{}).content||{parts:[]}).parts.filter(x=>!x.thought).map(x=>x.text||'').join('').trim();
+      if(!t)throw new Error('khali jawab aaya');
+      return t;
+    }catch(e){err=e}
+  }
+  throw err;
+}
+
+/* ---------- jawab ---------- */
 async function ask(t){
-  if(!cfg.key){tx('Pehle ⚙️ me API key daalo.');on=false;tp('set');return}
+  if(!hasKey()){tx('Pehle ⚙️ me API key daalo.');on=false;tp('set');return}
   busy=true;st('PROCESSING','th');tx('› '+t);hist.push({role:'user',content:t});
   try{
-    const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':cfg.key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:900,system:sys(),messages:hist.slice(-20)})});
-    const d=await r.json();if(!r.ok)throw new Error((d.error&&d.error.message)||'error');
-    let a=d.content.map(b=>b.text||'').join('').trim(),emo='shant';
+    let a=await brain(),emo='shant';
     const m=a.match(/^\s*\[EMO:(\w+)\]\s*/i);if(m){emo=m[1].toLowerCase();a=a.slice(m[0].length)}
     const acts=[],bz=[];
     a=a.replace(/^ACTION:\s*(\{.*\})\s*$/gm,(x,j)=>{try{acts.push(JSON.parse(j))}catch(e){}return''}).replace(/^BIZ:\s*(idea|task|done|note)\s*\|\s*(.+)$/gim,(x,k,v)=>{bz.push([k.toLowerCase(),v.trim().slice(0,200)]);return''}).trim();
@@ -240,11 +264,14 @@ function arm(r){
 }
 rem.slice().forEach(arm);
 
-/* ---------- panels, buttons ---------- */
-function tp(id){const p=$(id),o=p.style.display==='flex';['set','biz'].forEach(z=>$(z).style.display='none');if(o)return;p.style.display='flex';if(id==='biz')rb();else{$('k').value=cfg.key;$('ct').value=cfg.contacts;$('gk').value=cfg.gm;$('gv').value=cfg.gv}}
+/* ---------- panels, photo, buttons ---------- */
+function tp(id){const p=$(id),o=p.style.display==='flex';['set','biz'].forEach(z=>$(z).style.display='none');if(o)return;p.style.display='flex';if(id==='biz')rb();else{$('br').value=cfg.br;$('k').value=cfg.key;$('ct').value=cfg.contacts;$('gk').value=cfg.gm;$('gm').value=cfg.gmodel;$('gt').checked=!!cfg.gt;$('gv').value=cfg.gv}}
+const av0=LS.g('av',null);if(av0)$('av').src=av0;
+$('av').onclick=()=>$('pf').click();
+$('pf').onchange=e=>{const f=e.target.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{const im=new Image();im.onload=()=>{const m=Math.min(im.width,im.height),c=document.createElement('canvas');c.width=c.height=360;c.getContext('2d').drawImage(im,(im.width-m)/2,(im.height-m)*.15,m,m,0,0,360,360);const u=c.toDataURL('image/jpeg',.82);LS.s('av',u);$('av').src=u};im.src=rd.result};rd.readAsDataURL(f)};
 $('gr').onclick=()=>tp('set');$('bz').onclick=()=>tp('biz');
 $('cl1').onclick=$('cl2').onclick=()=>{$('set').style.display=$('biz').style.display='none'};
-$('sav').onclick=()=>{cfg={key:$('k').value.trim(),contacts:$('ct').value.trim(),gm:$('gk').value.trim(),gv:$('gv').value};LS.s('cfg',cfg);$('set').style.display='none'};
+$('sav').onclick=()=>{cfg={br:$('br').value,key:$('k').value.trim(),contacts:$('ct').value.trim(),gm:$('gk').value.trim(),gmodel:$('gm').value.trim()||'gemini-3.8-flash',gt:$('gt').checked,gv:$('gv').value};LS.s('cfg',cfg);$('set').style.display='none'};
 $('a1').onclick=()=>{const t=$('bi').value.trim();if(t){biz.ideas.push(t);$('bi').value='';sv()}};
 $('a2').onclick=()=>{const t=$('bi').value.trim();if(t){biz.tasks.push({t,d:0});$('bi').value='';sv()}};
 $('plan').onclick=()=>{$('biz').style.display='none';ask('Mere business board ko dekh kar batao ab sabse pehle kya karna chahiye, aur agle 7 din ka chhota plan banao.')};
@@ -255,7 +282,7 @@ $('mic').onclick=()=>{
 $('boot').onclick=()=>{
   $('boot').remove();
   try{navigator.wakeLock&&navigator.wakeLock.request('screen')}catch(e){}
-  if(!cfg.key){tp('set');tx('Pehle API key daalo, phir 🎤 dabao.');return}
+  if(!hasKey()){tp('set');tx('Pehle API key daalo, phir 🎤 dabao.');return}
   on=true;say('Systems online. Bolo, main sun rahi hoon.','khush',listen);
 };
 </script></body></html>
